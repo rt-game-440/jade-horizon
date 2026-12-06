@@ -12,7 +12,7 @@ permissions:
   issues: write
 
 env:
-  HORIZON_REPO: https://github.com/horizon-rust/horizon
+  HORIZON_REPO: https://github.com/rdbtCVS/horizon
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: always
   ISSUE_TITLE: 最新 Horizon SDK 构建失败

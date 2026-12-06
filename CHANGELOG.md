@@ -5,6 +5,13 @@
 
 ## 未发布
 
+### 变更
+- 适配 Horizon nightly-2026-12-04（SDK `8c40222`）：0.3.1 在这个版本上加载不了。
+- 设置结构体 `Config` 改名为 `JadeConfig`，`CrosshairTarget::Block` 的匹配加上 `..`。代码行为不变；
+  launcher 的兼容扫描按名字匹配 API 类型（`Config`、`Block`），不改的话以后的 nightly 会拒绝这个包。
+- CI 改用备份仓库 rdbtCVS/horizon（horizon-rust/horizon 已 404，CI 从 12 月初起一直失败），
+  并在 Horizon 源码树里构建：8c40222 在 dl.playhorizon.dev 上没有签名的 SDK。
+
 ## 0.3.1
 
 ### 变更

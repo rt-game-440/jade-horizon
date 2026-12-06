@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use mod_api::DrawContext;
 
 use crate::client::{Row, TankKind, Tone, Tooltip};
-use crate::config::{Anchor, Config, CustomColors, ThemeId};
+use crate::config::{Anchor, JadeConfig, CustomColors, ThemeId};
 
 const PAD: f32 = 4.0;
 const LINE: f32 = 10.0;
@@ -32,7 +32,7 @@ pub struct Theme {
 
 impl Theme {
     /// 当前设置对应的配色：自定义主题用设置里的五个颜色。
-    pub fn from_config(cfg: &Config) -> Theme {
+    pub fn from_config(cfg: &JadeConfig) -> Theme {
         match cfg.theme {
             ThemeId::Custom => Theme::custom(cfg.custom),
             id => Theme::of(id),
@@ -316,7 +316,7 @@ fn anim() -> &'static Mutex<Anim> {
 }
 
 /// 每帧调用：`tip` 是当前要显示的提示框（没有时传 None，让淡出画完）。
-pub fn draw(draw: &mut dyn DrawContext, tip: Option<&Tooltip>, cfg: &Config, now_ms: u64) {
+pub fn draw(draw: &mut dyn DrawContext, tip: Option<&Tooltip>, cfg: &JadeConfig, now_ms: u64) {
     let mut anim = anim().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(tip) = tip {
         anim.last_tip = Some(tip.clone());

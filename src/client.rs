@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use mod_api::{BlockState, ClientHost, CrosshairTarget, Identifier, ItemKey};
 
-use crate::config::{Config, Feature};
+use crate::config::{JadeConfig, Feature};
 use crate::net::{ARG_ID, ARG_NUMBER, ARG_PARTS, ARG_TICKS, KIND_BLOCK, KIND_ENTITY, NetArg, NetLine, NetTarget, Request, ServerData};
 
 /// 文字的语气：具体颜色由主题决定。
@@ -332,12 +332,12 @@ const DETAIL_KEYS: &[&str] = &[
 const COMPACT_ITEM_ROWS: usize = 1;
 const DETAIL_ITEM_ROWS: usize = 6;
 
-fn build(host: &dyn ClientHost, target: &CrosshairTarget, server: Option<&ServerData>, detail: bool, cfg: &Config) -> Option<Tooltip> {
+fn build(host: &dyn ClientHost, target: &CrosshairTarget, server: Option<&ServerData>, detail: bool, cfg: &JadeConfig) -> Option<Tooltip> {
     let mut tip = Tooltip::default();
     let mut rows: Vec<Entry> = Vec::new();
     let namespace;
     match target {
-        CrosshairTarget::Block { pos, state, hit } => {
+        CrosshairTarget::Block { pos, state, hit, .. } => {
             let block = state.block();
             let id = block.id(host);
             if id == "minecraft:air" {
@@ -452,7 +452,7 @@ fn hit_distance(host: &dyn ClientHost, point: [f64; 3]) -> Option<String> {
 }
 
 /// 按分项开关与精简/详细模式过滤行，返回 `(显示的行, 精简模式隐藏了内容, 详细模式也放不下)`。
-fn visible_rows(rows: Vec<Entry>, detail: bool, cfg: &Config) -> (Vec<Row>, bool, bool) {
+fn visible_rows(rows: Vec<Entry>, detail: bool, cfg: &JadeConfig) -> (Vec<Row>, bool, bool) {
     let item_limit = if detail { DETAIL_ITEM_ROWS } else { COMPACT_ITEM_ROWS };
     let mut item_rows = 0;
     let mut out = Vec::with_capacity(rows.len());
@@ -920,7 +920,7 @@ mod tests {
 
     #[test]
     fn compact_limits_item_rows_to_one() {
-        let cfg = Config::default();
+        let cfg = JadeConfig::default();
         assert_eq!(visible_rows(items(1), false, &cfg), (vec![Row::Items(vec![])], false, false));
         assert_eq!(visible_rows(items(1), true, &cfg), (vec![Row::Items(vec![])], false, false));
 
@@ -941,7 +941,7 @@ mod tests {
 
     #[test]
     fn compact_hides_detail_keys_only() {
-        let cfg = Config::default();
+        let cfg = JadeConfig::default();
         let rows = vec![
             entry(Row::Health(10.0, 10.0), Feature::Health),
             line("Bees: 3", "jade.beehive.bees"),
@@ -968,7 +968,7 @@ mod tests {
             line("Owner: Alice", "jade.owner"),
             line("Bees: 3", "jade.beehive.bees"),
         ];
-        let mut cfg = Config::default();
+        let mut cfg = JadeConfig::default();
         assert_eq!(visible_rows(rows.clone(), true, &cfg).0.len(), 5);
         cfg.set(Feature::Armor, false);
         cfg.set(Feature::Potion, false);

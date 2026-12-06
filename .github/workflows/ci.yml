@@ -14,9 +14,11 @@ permissions:
   contents: read
 
 env:
-  # 固定 cargo-horizon-mod 版本，与 Cargo.toml 固定的 SDK 配套使用。
-  HORIZON_REPO: https://github.com/horizon-rust/horizon
-  HORIZON_TOOL_REV: 89671a0eb8806ea5f53df929c4bb520248d813eb
+  # horizon-rust/horizon 已无法访问（404），改用备份仓库 rdbtCVS/horizon。
+  # cargo-horizon-mod 与 SDK 都取自 Cargo.toml 固定的同一个提交。
+  # 该提交（如 nightly-2026-12-04 的 8c40222）在 dl.playhorizon.dev 上没有签名的 SDK，
+  # 所以在 Horizon 源码树里构建（游戏自带 wasm 测试 mod 的方式），不下载 SDK。
+  HORIZON_REPO: https://github.com/rdbtCVS/horizon.git
   RUST_TOOLCHAIN: 1.99.1
   CARGO_TERM_COLOR: always
 
@@ -25,6 +27,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: 读取 Cargo.toml 固定的 SDK 提交
+        id: sdk
+        run: |
+          rev=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["metadata"]["horizon"]["sdk"])')
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::SDK 提交无效：$rev"; exit 1; }
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+
+      - name: 取 Horizon 源码（该提交）
+        run: |
+          git init -q .horizon-repo
+          git -C .horizon-repo remote add origin "$HORIZON_REPO"
+          git -C .horizon-repo fetch -q --depth 1 origin "${{ steps.sdk.outputs.rev }}"
+          git -C .horizon-repo checkout -q --detach FETCH_HEAD
 
       - name: 安装 Rust
         run: |
@@ -36,31 +52,54 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cargo/bin/cargo-horizon-mod
-          key: cargo-horizon-mod-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.HORIZON_TOOL_REV }}
+          key: cargo-horizon-mod-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ steps.sdk.outputs.rev }}
 
       - name: 安装 cargo-horizon-mod
         if: steps.tool-cache.outputs.cache-hit != 'true'
-        run: cargo install --git "$HORIZON_REPO" --rev "$HORIZON_TOOL_REV" cargo-horizon-mod --locked
+        run: cargo install --locked --path .horizon-repo/crates/cargo-horizon-mod
 
-      - name: 缓存 SDK 与构建产物
+      - name: 缓存构建产物
         uses: actions/cache@v4
         with:
           path: |
-            .horizon
-            target
+            .horizon-repo/.mod-build/target
             ~/.cargo/registry
             ~/.cargo/git
-          key: build-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
-          restore-keys: build-${{ runner.os }}-
+          key: build-${{ runner.os }}-${{ steps.sdk.outputs.rev }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: build-${{ runner.os }}-${{ steps.sdk.outputs.rev }}-
+
+      - name: 把 mod 放进源码树（horizon-mod-api 指向树里的 crate）
+        run: |
+          mkdir -p .horizon-repo/.mod-build
+          cp -a Cargo.toml Cargo.lock horizon-mod.toml LICENSE.md README.md README.en.md CHANGELOG.md src assets tests .horizon-repo/.mod-build/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path(".horizon-repo/.mod-build/Cargo.toml")
+          t = p.read_text()
+          u = t.replace('path = ".horizon/sdk/api/crates/horizon-mod-api"', 'path = "../crates/horizon-mod-api"')
+          if u == t:
+              raise SystemExit("Cargo.toml 里找不到 horizon-mod-api 的路径")
+          if "[workspace]" not in u:
+              u = u.rstrip() + "\n\n[workspace]\n"
+          p.write_text(u)
+          PY
 
       - name: 构建 wasm mod（check 需要它生成的 mod.wasm）
+        working-directory: .horizon-repo/.mod-build
         run: cargo horizon-mod build --wasm
 
       - name: 检查 API 用法
-        run: cargo horizon-mod check
+        working-directory: .horizon-repo/.mod-build
+        run: cargo horizon-mod check target/horizon-mod/jade.hmod
 
       - name: 单元测试
+        working-directory: .horizon-repo/.mod-build
         run: cargo test
+
+      - name: 取出 jade.hmod
+        run: |
+          mkdir -p target/horizon-mod
+          cp .horizon-repo/.mod-build/target/horizon-mod/jade.hmod target/horizon-mod/jade.hmod
 
       - name: 上传 jade.hmod
         uses: actions/upload-artifact@v4

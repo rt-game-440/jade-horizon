@@ -1,6 +1,6 @@
 //! 玩家在“选项 > 模组 > Jade”里调的设置。
 //!
-//! 设置表 [`specs`] 是键名、翻译键、默认值的唯一出处；[`load`] 把读到的值整理成 [`Config`]。
+//! 设置表 [`specs`] 是键名、翻译键、默认值的唯一出处；[`load`] 把读到的值整理成 [`JadeConfig`]。
 //! 读设置的宿主接口只能在世界里调用，所以 `setting_changed` 里只打“待重读”标记，
 //! 真正的读取放在下一次客户端 tick（见 [`refresh`]）。
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -174,7 +174,7 @@ const CUSTOM_COLOR_KEYS: [(&str, &str); 5] = [
 
 /// 一份读好的设置。
 #[derive(Clone, Debug, PartialEq)]
-pub struct Config {
+pub struct JadeConfig {
     pub enabled: bool,
     pub anchor: Anchor,
     pub offset_x: i32,
@@ -189,7 +189,7 @@ pub struct Config {
     features: u64,
 }
 
-impl Config {
+impl JadeConfig {
     pub fn has(&self, feature: Feature) -> bool {
         match feature_bit(feature) {
             Some(bit) => self.features & bit != 0,
@@ -213,7 +213,7 @@ fn feature_bit(feature: Feature) -> Option<u64> {
     FEATURES.iter().position(|(f, ..)| *f == feature).map(|i| 1 << i)
 }
 
-impl Default for Config {
+impl Default for JadeConfig {
     fn default() -> Self {
         load(&|_| None)
     }
@@ -261,8 +261,8 @@ pub fn label_keys() -> Vec<String> {
     keys
 }
 
-/// 用 `read` 取各设置的值（读不到就用默认值）整理成 [`Config`]。纯函数，测试里注入假的读取。
-pub fn load(read: &impl Fn(&str) -> Option<SettingValue>) -> Config {
+/// 用 `read` 取各设置的值（读不到就用默认值）整理成 [`JadeConfig`]。纯函数，测试里注入假的读取。
+pub fn load(read: &impl Fn(&str) -> Option<SettingValue>) -> JadeConfig {
     let toggle = |key: &str, default: bool| match read(key) {
         Some(SettingValue::Toggle(v)) => v,
         _ => default,
@@ -286,7 +286,7 @@ pub fn load(read: &impl Fn(&str) -> Option<SettingValue>) -> Config {
         _ => default,
     };
     let d = CustomColors::default();
-    Config {
+    JadeConfig {
         enabled: toggle("enabled", true),
         anchor: ANCHORS[choice("anchor", ANCHORS.len())].0,
         offset_x: range("offset_x", -200.0, 200.0, 0.0).round() as i32,
@@ -307,7 +307,7 @@ pub fn load(read: &impl Fn(&str) -> Option<SettingValue>) -> Config {
 }
 
 /// 从宿主读全部设置。
-fn read_host(host: &dyn ClientHost) -> Config {
+fn read_host(host: &dyn ClientHost) -> JadeConfig {
     let specs = specs();
     load(&|key| {
         let spec = specs.iter().find(|s| s.key == key)?;
@@ -321,12 +321,12 @@ fn read_host(host: &dyn ClientHost) -> Config {
     })
 }
 
-static CURRENT: OnceLock<Mutex<Config>> = OnceLock::new();
+static CURRENT: OnceLock<Mutex<JadeConfig>> = OnceLock::new();
 /// 设置被改过（或还没读过）：下一次 tick 重读。
 static STALE: AtomicBool = AtomicBool::new(true);
 
-fn cell() -> &'static Mutex<Config> {
-    CURRENT.get_or_init(|| Mutex::new(Config::default()))
+fn cell() -> &'static Mutex<JadeConfig> {
+    CURRENT.get_or_init(|| Mutex::new(JadeConfig::default()))
 }
 
 /// `setting_changed` 钩子里调用：只打标记。
@@ -335,7 +335,7 @@ pub fn mark_stale() {
 }
 
 /// 每个客户端 tick 调用：有标记就重读，返回当前设置。
-pub fn refresh(host: &dyn ClientHost) -> Config {
+pub fn refresh(host: &dyn ClientHost) -> JadeConfig {
     if STALE.swap(false, Ordering::Relaxed) {
         let fresh = read_host(host);
         *cell().lock().unwrap_or_else(|e| e.into_inner()) = fresh;
@@ -344,7 +344,7 @@ pub fn refresh(host: &dyn ClientHost) -> Config {
 }
 
 /// 最近一次读到的设置；还没读到时是默认值。
-pub fn current() -> Config {
+pub fn current() -> JadeConfig {
     cell().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn defaults_match_the_original_look() {
-        let c = Config::default();
+        let c = JadeConfig::default();
         assert!(c.enabled && c.animation);
         assert_eq!((c.anchor, c.theme, c.offset_x, c.offset_y), (Anchor::TopCenter, ThemeId::Classic, 0, 0));
         // 默认不透明度要换算成原来的 0xF0。
@@ -416,12 +416,12 @@ mod tests {
 
     #[test]
     fn feature_bits_do_not_collide() {
-        let mut c = Config::default();
+        let mut c = JadeConfig::default();
         c.set(Feature::Crop, false);
         for (feature, .., default) in FEATURES {
             assert_eq!(c.has(*feature), *feature != Feature::Crop && *default);
         }
         c.set(Feature::Crop, true);
-        assert_eq!(c, Config::default());
+        assert_eq!(c, JadeConfig::default());
     }
 }
